@@ -10,6 +10,7 @@ Before zeroing in on those two, this research took a wider look at how a Python 
 
 - [HTTP serving architecture](HTTP-serving-architecture). The headline page. Requirements, the full option space from ASGI and WSGI to alternative backend protocols, why those were set aside, and the trade-offs between aiohttp dual stack and a reverse proxy. Includes the measurements: server microbenchmarks, Core's own per-request cost, and TLS terminated in-process versus by a proxy.
 - [Reverse proxy: Caddy and NGINX](Reverse-proxy-Caddy-and-NGINX). The companion page for the proxy design. Transport between proxy and Core, tuning that decides whether a proxy helps or hurts, a Caddy versus NGINX feature comparison, what the proxy can take off Core (TLS, static frontend assets, bulk downloads and uploads), how the frontend files reach the proxy container, and the proxied measurements.
+- [TLS certificate options](TLS-certificate-options). Where the certificate comes from once HTTPS is served: a local CA, a publicly trusted certificate on a foundation-run domain, the user's own domain, and the alternatives that were set aside. Covers what each costs, what it means for the proxy choice, and what still has to be tested.
 
 ## Where things stand
 
