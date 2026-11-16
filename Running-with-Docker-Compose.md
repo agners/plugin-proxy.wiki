@@ -51,9 +51,8 @@ Both images are prototype builds for amd64, published under `ghcr.io/agners`: th
 
 ## First start
 
-1. Create the directories next to the Compose file: `config`, `proxy-data`, `run/proxy`, `run/core-proxy`. Core runs as root and writes `config` as root.
-2. `docker compose up -d`. Core comes up on port 80 behind Caddy, since the default HTTP server port for a proxied install is 80. On the first start Core pushes its config to the proxy, and every request carries `Via: 1.1 Caddy`.
-3. Open `http://<address>/` and finish onboarding, or do it over the REST onboarding API.
+1. `docker compose up -d`. Docker creates the mounted directories next to the Compose file on the first start, owned by root; create `config` yourself first if you want to edit its files as your own user. Core writes it as root either way. Core comes up on port 80 behind Caddy, since the default HTTP server port for a proxied install is 80. On the first start Core pushes its config to the proxy, and every request carries `Via: 1.1 Caddy`.
+2. Open `http://<address>/` and finish onboarding, or do it over the REST onboarding API.
 
 To tell the two modes apart: `ss -ltn` in the Core container shows no TCP listener while the proxy serves; a `Via` header in any response means the request went through Caddy.
 
