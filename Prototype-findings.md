@@ -174,6 +174,16 @@ Option B of [TLS certificate options](TLS-certificate-options) was wired into Co
 - **Keys live in the private store.** Account key, registration, certificate key and chain are in `.storage/http.public_certificate` with owner-only permissions, like the local CA. That makes them part of backups: a restored backup gives a second instance the same identity, which is a decision still to take.
 - **Not done.** The direct-serving fallback has one TLS context and ignores the public certificate; Python's `sni_callback` could add it. Core's single internal URL does not learn the new name. Nothing points real users at the test zone.
 
+## Static files served by the proxy
+
+The static asset offload from [Reverse proxy: Caddy and NGINX](Reverse-proxy-Caddy-and-NGINX) is built, on 2026-11-17, along the generic line: Core renders a file server route for every registered cacheable static path that lies in a directory the proxy has mounted, and leaves the rest to itself.
+
+- **Two directories reach the proxy.** Supervisor mounts the frontend package of the Core image through a Docker image mount, and the user's `www` folder through a read-only bind mount, both at the paths Core sees them. The Core image exposes the package at `/usr/share/hass_frontend` through a relative symlink, which an image mount follows where an absolute one fails, and names that path in the `io.hass.frontend` label. Supervisor passes the directories to Core in `SUPERVISOR_PROXY_PATHS`.
+- **No verification in Core.** The mount is the Core image, so the files cannot differ from the running Core unless the proxy container predates a Core update. Supervisor recreates the proxy before Core starts whenever the proxy's image mount is not the Core image about to run.
+- **What the routes carry.** Brotli and gzip sidecars by `Accept-Encoding`, Core's cache header, its security headers, and the allow-origin header for the configured CORS origins, which the Cast receiver needs. The index page, the service workers and everything else stay in Core. A path that gets registered later, as integration panels do, triggers one more config push.
+- **Caddy needed two modules.** The trimmed build had no file server and no Brotli precompressed module; both are compiled in now.
+- **Measured through the file server**, 50 connections on the machine: a 56 KB frontend chunk at 41k requests per second, a small `/local` file at 68k. The direct-serving comparison did not complete in the same run; the research page has Core at about 5k on a smaller chunk.
+
 ## Assessment
 
 - **The proxied numbers over the real Supervisor socket match the standalone prediction.** A few percent on REST latency, nothing on the WebSocket, a quarter on raw throughput under heavy concurrency, which no home installation reaches.
@@ -183,7 +193,7 @@ Option B of [TLS certificate options](TLS-certificate-options) was wired into Co
 
 ## Still open
 
-- Static asset offload through the Docker image mount, and measuring the cold load with it. This is where the research expects the largest win.
+- Measure the cold load with the static offload in place, and the dashboard with custom cards. Supervised installations on an engine before 28 get no frontend offload; the www folder still works there.
 - Bulk downloads via `X-Accel-Redirect` and the upload spooling design.
 - HTTP/3 cold load: confirm why Caddy's h3 is twice as fast as nginx's, and why the Chromium app-ready rows do not show it.
 - Login flow measurement with a username and password.

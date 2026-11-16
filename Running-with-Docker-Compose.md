@@ -13,6 +13,10 @@ Three directories are shared through bind mounts:
 | `./proxy-data` | `/data` | | Caddy's autosaved config, so a proxy restart resumes it without Core |
 | `./run/proxy` | `/run/supervisor/proxy` | `/run/supervisor/proxy` | The admin socket, created by Caddy with mode 0600 |
 | `./run/core-proxy` | `/run/supervisor/core/plugins/proxy`, read-only | `/run/supervisor/core/plugins/proxy` | The socket Core listens on, created by Core |
+| Core image, `usr/share/hass_frontend` | `/usr/share/hass_frontend`, read-only | | The frontend package, through a Docker image mount (Engine 28 or newer) |
+| `./config/www` | `/config/www`, read-only | `/config/www`, as part of `/config` | The user's static files, served as `/local` |
+
+The last two let the proxy serve static files itself. Core learns which directories the proxy sees at the same path from `SUPERVISOR_PROXY_PATHS`, and pushes file server routes for the cacheable static paths inside them, see [Prototype findings](Prototype-findings).
 
 The paths inside the containers are fixed: Core renders them into the Caddy config, so the mounts have to land exactly there.
 
@@ -28,6 +32,13 @@ services:
       - ./proxy-data:/data
       - ./run/proxy:/run/supervisor/proxy
       - ./run/core-proxy:/run/supervisor/core/plugins/proxy:ro
+      - type: image
+        source: ghcr.io/agners/qemux86-64-homeassistant:2026.12.0.dev202611050216-caddy-public
+        target: /usr/share/hass_frontend
+        read_only: true
+        image:
+          subpath: usr/share/hass_frontend
+      - ./config/www:/config/www:ro
 
   homeassistant:
     image: ghcr.io/agners/qemux86-64-homeassistant:2026.12.0.dev202611050216-caddy-public
@@ -38,6 +49,7 @@ services:
     environment:
       SUPERVISOR_PROXY_SOCKET: /run/supervisor/proxy/proxy.sock
       SUPERVISOR_PROXY_CORE_SOCKET: /run/supervisor/core/plugins/proxy/core.sock
+      SUPERVISOR_PROXY_PATHS: /usr/share/hass_frontend:/config/www
     volumes:
       - ./config:/config
       - ./run/proxy:/run/supervisor/proxy
@@ -84,6 +96,6 @@ The same can be driven over the websocket API with `http/public_certificate/stat
 
 ## What Compose does not give
 
-- Nobody recreates the proxy container on a Core update, which the planned static asset mount of the Core image will need.
+- Nobody recreates the proxy container on a Core update. The image mount names the Core image, so after pulling a new Core image the proxy has to be recreated with `docker compose up -d --force-recreate`, which Supervisor does on its own.
 - The directory paths and the variable names say Supervisor although no Supervisor is involved. Before this becomes a supported setup they should be renamed, and the paths made configurable.
 - No landing page while Core starts, no port conflict checks against other containers, no watchdog beyond the restart policy.
