@@ -161,35 +161,7 @@ Reading:
 
 ## Without Supervisor: Docker Compose
 
-The Core side switches to proxied mode on two environment variables, the admin socket path and the path of the socket Core listens on for the proxy. Nothing in it depends on the Supervisor environment, so the same two images run under Docker Compose on a Container install. Verified on 2026-11-16 with both containers on the host network, three bind mounts (the proxy's data directory, the admin socket directory, and the Core socket directory, read-only in the proxy) and the two variables on the Core service:
-
-```yaml
-services:
-  proxy:
-    image: ghcr.io/home-assistant/amd64-hassio-proxy:2026.11.0-caddy
-    network_mode: host
-    restart: unless-stopped
-    volumes:
-      - ./proxy-data:/data
-      - ./run/proxy:/run/supervisor/proxy
-      - ./run/core-proxy:/run/supervisor/core/plugins/proxy:ro
-  homeassistant:
-    image: ghcr.io/home-assistant/qemux86-64-homeassistant:<prototype build>
-    network_mode: host
-    restart: unless-stopped
-    depends_on: [proxy]
-    environment:
-      SUPERVISOR_PROXY_SOCKET: /run/supervisor/proxy/proxy.sock
-      SUPERVISOR_PROXY_CORE_SOCKET: /run/supervisor/core/plugins/proxy/core.sock
-    volumes:
-      - ./config:/config
-      - ./run/proxy:/run/supervisor/proxy
-      - ./run/core-proxy:/run/supervisor/core/plugins/proxy
-```
-
-Core pushed its config on first start, requests arrived with `Via: 1.1 Caddy` and no TCP listener in the Core container, a proxy restart resumed the autosaved config before Core noticed, and starting Core with the proxy stopped fell back to direct serving after the five push attempts. The returning-proxy crash loop described above showed up here first, and the fix was verified here with the patched Core files bind-mounted into the container.
-
-What Compose does not give: the paths inside the proxy container are fixed by Core's rendered config, so the mounts must land at the Supervisor paths; nobody recreates the proxy on a Core update for the future static asset mount; the restart policy stands in for Supervisor's watchdog; and the variable names say Supervisor although no Supervisor is involved, which argues for renaming them before this becomes a supported setup.
+The Core side switches to proxied mode on two environment variables, so the same two images run under Docker Compose on a Container install. [Running with Docker Compose](Running-with-Docker-Compose) has the recipe. Verified on 2026-11-16: Core pushed its config on first start, a proxy restart resumed the autosaved config before Core noticed, and starting Core with the proxy stopped fell back to direct serving. The returning-proxy crash loop described above showed up here first, and the fix was verified here with the patched Core files bind-mounted into the container.
 
 ## A public certificate next to the local one
 
