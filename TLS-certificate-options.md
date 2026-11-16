@@ -82,6 +82,20 @@ Tested on Unraid OS 7.4.0 with a trial license in a VM, November 2026.
 
 nip.io and sslip.io resolve any name with an embedded IPv4 or IPv6 address, for example `192-168-1-5.nip.io`, and the server can be run on one's own domain. They show that the DNS side is small and stateless. They are not a certificate solution by themselves: the domain is shared, so no user can get a wildcard for it, and a shared wildcard key was exposed and revoked there in 2015.
 
+#### An early case of rebinding protection breaking a commercial service: Netflix, 2010
+
+OpenWrt's web interface still shows `ihost.netflix.com` as the example in the "Domain whitelist" field of its rebinding protection. The example goes back to 2010:
+
+- **What happened.** `ihost.netflix.com` was a public name that resolved to `127.0.0.1`. dnsmasq's rebinding protection drops loopback answers as well as private ones, so the Netflix app on iPhone and iPad stopped working behind OpenWrt and DD-WRT routers that had the protection on. Users worked around it with a per-domain exception or a local override for that one name.
+- **How OpenWrt reacted.** An OpenWrt ticket from October 26, 2010 asked for an exception for `127.0.0.1`. It was closed the same day with a change that allows loopback answers by default. That default is still there (`option rebind_localhost 1`). The placeholder in the web interface was added twelve days later.
+- **Today.** The name no longer has any address records, so Netflix has stopped using it.
+
+What it shows for this option:
+
+- **The problem is as old as the protection.** A public name that points to a non-public address has been breaking legitimate services for as long as routers have filtered it, and the answer has always been a per-domain exception set by the user.
+- **A default was changed once, for loopback only.** Loopback answers are of little use to an attacker, so allowing them cost nothing. Answers with private addresses are the attack the protection exists for, so the same change cannot be expected for names like ours.
+- **It is not a precedent for names that point into the local network.** Netflix pointed at the device itself. The first products that pointed public names at LAN addresses, with certificates, came later (Plex in 2015).
+
 ### C. The user's own domain through ACME
 
 For users who own a domain, the instance requests a certificate for it directly.
@@ -158,6 +172,7 @@ What remains specific to Caddy is ready-made ACME for a user's own domain, loadi
 - Unraid: [Securing your connection](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/securing-your-connection), plus a hands-on test of 7.4.0
 - [nip.io and sslip.io](https://nip.io/)
 - Homey: [Behind the magic, September 2018](https://homey.app/en-gb/blog/behind-the-magic-september-2018), [DNS rebinding protection thread](https://community.homey.app/t/technical-the-pros-and-cons-of-dns-rebinding-protection/59889)
+- Netflix and OpenWrt: [OpenWrt ticket 8134](https://dev.archive.openwrt.org/ticket/8134), [LuCI commit e910619 that added the example](https://github.com/openwrt/luci/commit/e910619bbd67fe259ae5c709bbc78b7fd256fe84), [OpenWrt dnsmasq defaults](https://github.com/openwrt/openwrt/blob/main/package/network/services/dnsmasq/files/dhcp.conf)
 - DNS rebinding protection: [FRITZ!Box](https://en.avm.de/service/knowledge-base/dok/FRITZ-Box-4020/663_No-DNS-resolution-of-private-IP-addresses), [Google Nest Wifi](https://support.google.com/googlenest/answer/9144137?hl=en), [pfSense](https://docs.netgate.com/pfsense/en/latest/services/dns/rebinding.html)
 - [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat), which lists `ui.nabu.casa`, `remotewd.com`, `myfritz.net` and `ts.net`
 - IETF SETTLE: [charter](https://datatracker.ietf.org/wg/settle/about/), [draft-sweet-settle-requirements-00](https://www.ietf.org/archive/id/draft-sweet-settle-requirements-00.html), [draft-wing-settle-referee](https://datatracker.ietf.org/doc/html/draft-wing-settle-referee)
