@@ -21,7 +21,7 @@ The paths inside the containers are fixed: Core renders them into the Caddy conf
 ```yaml
 services:
   proxy:
-    image: ghcr.io/home-assistant/amd64-hassio-proxy:2026.11.0-caddy
+    image: ghcr.io/agners/amd64-hassio-proxy:2026.11.0-caddy
     network_mode: host
     restart: unless-stopped
     volumes:
@@ -30,7 +30,7 @@ services:
       - ./run/core-proxy:/run/supervisor/core/plugins/proxy:ro
 
   homeassistant:
-    image: ghcr.io/home-assistant/qemux86-64-homeassistant:<prototype build>
+    image: ghcr.io/agners/qemux86-64-homeassistant:2026.12.0.dev202611050216-caddy-public
     network_mode: host
     restart: unless-stopped
     depends_on:
@@ -45,7 +45,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
 ```
 
-Both images are local builds: the plugin from the `proxy-caddy` branch of this repository, built with `--label io.hass.version=2026.11.0`, and Core from the `proxy-caddy-core` branch of the Core fork with the `proxy-frontend` branch of the frontend fork as its wheel. There are no published images.
+Both images are prototype builds for amd64, published under `ghcr.io/agners`: the plugin from the `proxy-caddy` branch of this repository, built with `--label io.hass.version=2026.11.0`, and Core from the `proxy-caddy-core` branch of the Core fork with the `proxy-frontend` branch of the frontend fork as its wheel. Other architectures have to be built from those branches.
 
 `restart: unless-stopped` stands in for Supervisor's watchdog. The proxy must not crash-loop when Core holds the ports; see the returning-proxy fix on [Prototype findings](Prototype-findings).
 
