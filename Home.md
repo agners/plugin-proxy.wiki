@@ -10,6 +10,7 @@ Before zeroing in on those two, this research took a wider look at how a Python 
 
 - [HTTP serving architecture](HTTP-serving-architecture). The headline page. Requirements, the full option space from ASGI and WSGI to alternative backend protocols, why those were set aside, and the trade-offs between aiohttp dual stack and a reverse proxy. Includes the measurements: server microbenchmarks, Core's own per-request cost, and TLS terminated in-process versus by a proxy.
 - [Reverse proxy: Caddy and NGINX](Reverse-proxy-Caddy-and-NGINX). The companion page for the proxy design. Transport between proxy and Core, tuning that decides whether a proxy helps or hurts, a Caddy versus NGINX feature comparison, what the proxy can take off Core (TLS, static frontend assets, bulk downloads and uploads), how the frontend files reach the proxy container, and the proxied measurements.
+- [Prototype findings](Prototype-findings). What came out of building the plugin: both a Caddy and an NGINX variant wired through Supervisor and Core on a Supervised installation, the lessons from the wiring, the measurements over the real Supervisor Unix socket, on the machine and from a laptop over Wi-Fi, and the same stack under Docker Compose.
 - [TLS certificate options](TLS-certificate-options). Where the certificate comes from once HTTPS is served: a local CA, a publicly trusted certificate on a foundation-run domain, the user's own domain, and the alternatives that were set aside. Covers what each costs, what it means for the proxy choice, and what still has to be tested.
 
 ## Where things stand
@@ -20,4 +21,4 @@ Before zeroing in on those two, this research took a wider look at how a Python 
 - Static asset offload is the largest measured win, 5 to 13x per asset request, and exists only with a proxy. On Home Assistant OS the files reach the proxy through a Docker image mount of the Core image.
 - Caddy is the recommended proxy for the plugin, for its atomic admin API and built-in certificate handling. NGINX remains a valid alternative where memory is the constraint.
 
-All measurements were taken on one machine in one afternoon, with proxies reaching Core over loopback TCP rather than the Supervisor Unix socket. The pages list the caveats and the follow-up measurements still needed.
+The architecture and proxy pages measured on one machine in one afternoon, with proxies reaching Core over loopback TCP rather than the Supervisor Unix socket. The prototype page repeats the measurements on the real wiring: the proxy hop costs about 0.15 ms per REST round trip and nothing on the WebSocket, is invisible from a laptop over Wi-Fi, and Caddy's HTTP/3 halves the cold load over the network. Static asset offload is not built yet.
