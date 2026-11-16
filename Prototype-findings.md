@@ -191,6 +191,17 @@ Core pushed its config on first start, requests arrived with `Via: 1.1 Caddy` an
 
 What Compose does not give: the paths inside the proxy container are fixed by Core's rendered config, so the mounts must land at the Supervisor paths; nobody recreates the proxy on a Core update for the future static asset mount; the restart policy stands in for Supervisor's watchdog; and the variable names say Supervisor although no Supervisor is involved, which argues for renaming them before this becomes a supported setup.
 
+## A public certificate next to the local one
+
+Option B of [TLS certificate options](TLS-certificate-options) was wired into Core on 2026-11-16 against the test zone `ha.printk.io`: a wildcard certificate for `*.<instance-id>.<zone>` from Let's Encrypt over ACME, with the DNS-01 record published by the zone's challenge API on a request signed with the ACME account key. The instance ID is derived from that key, so nothing is registered and no private key leaves the instance. Opt-in only, through websocket commands; zone, challenge API and ACME directory are settings, staging is the default directory.
+
+- **One HTTPS listener, two certificates.** Caddy selects by SNI: a connection policy matched on the wildcard name picks the public certificate, the policy without a match keeps the local CA certificate as the default. Verified with `openssl s_client`: the public name gets the Let's Encrypt staging chain, `homeassistant.local` and connections without SNI get the local CA certificate, HTTP/2 through Caddy with the public name. Because the local certificate stays the default, the public one can be pushed whether or not the name resolves on the LAN; the resolver test only decides which URL to show.
+- **Issuance is fast and does not block anything.** Account registration, order, challenge and finalization took about ten seconds on staging. The blocking ACME library runs in the executor, the challenge is posted with aiohttp, and a failure backs off for six hours. A daily check renews once a third of the lifetime is left.
+- **Caddy drops every websocket on a config reload by default.** Pushing a new certificate closed the frontend's websocket with code 1001, and so did every earlier certificate change. The `reverse_proxy` handler's `stream_close_delay` keeps hijacked streams open after a reload; with it set, a certificate push no longer disconnects anyone.
+- **The resolver test matters.** On the development network the router answered NXDOMAIN for the private address while `1.1.1.1` returned it, which is the rebinding-protection case from the design page. The probe compares the instance's own name with the zone's API name and reports it as filtered. It tests the resolver inside the container, which Docker copies from the host; clients on the same network usually use the same router, but not always.
+- **Keys live in the private store.** Account key, registration, certificate key and chain are in `.storage/http.public_certificate` with owner-only permissions, like the local CA. That makes them part of backups: a restored backup gives a second instance the same identity, which is a decision still to take.
+- **Not done.** The direct-serving fallback has one TLS context and ignores the public certificate; Python's `sni_callback` could add it. Core's single internal URL does not learn the new name. Nothing points real users at the test zone.
+
 ## Assessment
 
 - **The proxied numbers over the real Supervisor socket match the standalone prediction.** A few percent on REST latency, nothing on the WebSocket, a quarter on raw throughput under heavy concurrency, which no home installation reaches.
@@ -205,6 +216,7 @@ What Compose does not give: the paths inside the proxy container are fixed by Co
 - HTTP/3 cold load: confirm why Caddy's h3 is twice as fast as nginx's, and why the Chromium app-ready rows do not show it.
 - Login flow measurement with a username and password.
 - Port the returning-proxy handover to the nginx variant: Core's poll and push, with the reload API standing in for the admin socket.
+- Serve the public certificate when Core serves directly too, and show its URL where Core shows the internal URL.
 - Map the `ssl_profile` setting onto both proxies, see above. Until then the proxy offers TLS 1.2 regardless of the profile.
 - Automatic renewal of generated certificates: a renewed certificate reaches the proxy only when Core pushes its configuration again.
 - Dedicated socket group instead of root nginx workers.
