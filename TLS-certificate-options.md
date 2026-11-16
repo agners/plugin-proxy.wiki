@@ -52,7 +52,7 @@ Caddy has a local CA built in (`tls internal`, with the root available over the 
 
 Every instance gets a publicly trusted wildcard certificate for a name under a domain the foundation controls, and a DNS server resolves names under it to the instance's local address. This is what Plex, Unraid, Homey and Western Digital do.
 
-- Name layout: `*.<id>.<domain>` on the certificate, and `192-168-1-5.<id>.<domain>` as the host name. The DNS server is stateless: it answers with the address encoded in the name.
+- Name layout: `*.<id>.<domain>` on the certificate, and `192-168-1-5.<id>.<domain>` as the host name. The DNS server can be stateless: it answers with the address encoded in the name. Plex answers for any ID, Unraid only for registered ones.
 - The instance generates its own key and sends a signing request. The foundation-run service only answers the DNS-01 challenge. No private key ever leaves the instance.
 - Most of the client exists already. `hass-nabucasa` runs an ACME client in Core that uses a DNS challenge for the remote UI name under `ui.nabu.casa`. It is tied to the cloud login today, and whether it can request a wildcard is untested.
 
@@ -60,10 +60,27 @@ Problems:
 
 - **DNS rebinding protection.** Routers that filter public names resolving to private addresses break this. FRITZ!Box has the protection on by default and only allows exceptions per domain. Google and Nest Wifi and pfSense also enable it by default. Plex and Homey both document it as a support issue, and Homey falls back to plain HTTP when the secure name fails.
 - **Internet dependency.** The name only resolves through public DNS. Unraid documents that its equivalent URL is unreachable during an internet outage.
-- **Rate limits.** Let's Encrypt allows 50 certificates per registered domain per week. This needs an entry on the Public Suffix List, so that every instance ID counts as its own registered domain, or an agreed override.
+- **Rate limits.** Let's Encrypt allows 50 certificates per registered domain per week. This needs an entry on the Public Suffix List, so that every instance ID counts as its own registered domain, or an agreed override. Overrides have a ceiling: nip.io reports that its limit was raised step by step to 250,000 and that a request for 500,000 was declined.
 - **Privacy.** Certificate Transparency logs publish every instance ID. The wildcard keeps the addresses out of the logs.
 - **Changing addresses.** A new IP address means a new host name and therefore a new origin: browser logins and the service worker start over. A per-instance DNS record avoids that, at the cost of server-side state and of publishing the private address to anyone who knows the ID.
 - **Operations.** Somebody has to run the DNS and challenge service at install-base scale, and the domain must be separate from `home-assistant.io` so cookies stay isolated.
+
+#### How Unraid does it
+
+Tested on Unraid OS 7.4.0 with a trial license in a VM, November 2026.
+
+- **Issuance is done by the vendor, not on the device.** The server posts its license key file to Unraid's backend and gets back a bundle with the certificate, the chain and the private key. There is no signing request and no ACME client on the device.
+- **The vendor generates and holds the private key.** Anyone who obtains the license key file can fetch a valid certificate and key for that server's wildcard.
+- **The certificate** is a Let's Encrypt wildcard for `*.<40-hex-id>.myunraid.net`, RSA 4096, valid 90 days. The ID is assigned by the backend.
+- **DNS is scoped to known IDs.** Any address under a registered ID resolves, including addresses the server never had. An invented ID does not resolve.
+- **A self-signed certificate stays active for the other names.** The server keeps a self-signed certificate for `<name>.<local TLD>` (10 years, RSA 2048) and serves it when the web UI is reached by the local name or the IP address, next to the wildcard for the myunraid.net name.
+- **The rebinding check is part of provisioning.** The HTTPS-only "Strict" mode is offered only when the name resolves on the local network, and with it the web UI is unreachable by name while DNS is down.
+- **Renewal looks manual** on a stock install: a button that becomes active 30 days before expiry. No scheduled caller was found, but this is not verified.
+- **A license is required**, and the licensing backend rejects an emulated USB stick, so a test in a VM needs a real stick passed through.
+
+#### The DNS half exists as open source
+
+nip.io and sslip.io resolve any name with an embedded IPv4 or IPv6 address, for example `192-168-1-5.nip.io`, and the server can be run on one's own domain. They show that the DNS side is small and stateless. They are not a certificate solution by themselves: the domain is shared, so no user can get a wildcard for it, and a shared wildcard key was exposed and revoked there in 2015.
 
 ### C. The user's own domain through ACME
 
@@ -138,7 +155,8 @@ What remains specific to Caddy is ready-made ACME for a user's own domain, loadi
 
 - Let's Encrypt: [DNS-PERSIST-01](https://letsencrypt.org/2026/02/18/dns-persist-01), [deployment status thread](https://community.letsencrypt.org/t/dns-persist-01-deployment-status-and-timeline/246468), [from 90 to 45 days](https://letsencrypt.org/2025/12/02/from-90-to-45), [6-day and IP address certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability), [rate limits](https://letsencrypt.org/docs/rate-limits/)
 - Plex: [How Plex is doing HTTPS for all its users](https://words.filippo.io/how-plex-is-doing-https-for-all-its-users/), [secure server connections](https://support.plex.tv/articles/206225077-how-to-use-secure-server-connections/)
-- Unraid: [Securing your connection](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/securing-your-connection)
+- Unraid: [Securing your connection](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/securing-your-connection), plus a hands-on test of 7.4.0
+- [nip.io and sslip.io](https://nip.io/)
 - Homey: [Behind the magic, September 2018](https://homey.app/en-gb/blog/behind-the-magic-september-2018), [DNS rebinding protection thread](https://community.homey.app/t/technical-the-pros-and-cons-of-dns-rebinding-protection/59889)
 - DNS rebinding protection: [FRITZ!Box](https://en.avm.de/service/knowledge-base/dok/FRITZ-Box-4020/663_No-DNS-resolution-of-private-IP-addresses), [Google Nest Wifi](https://support.google.com/googlenest/answer/9144137?hl=en), [pfSense](https://docs.netgate.com/pfsense/en/latest/services/dns/rebinding.html)
 - [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat), which lists `ui.nabu.casa`, `remotewd.com`, `myfritz.net` and `ts.net`
