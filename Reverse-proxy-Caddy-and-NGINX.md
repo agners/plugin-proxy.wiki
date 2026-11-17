@@ -120,7 +120,7 @@ Handshakes are where the proxy wins, by freeing the event loop and using more co
 
 ## Open questions
 
-- Repeat the proxied measurements over the Supervisor Unix socket on a real Home Assistant OS install.
+- Repeat the proxied measurements over the Supervisor Unix socket on a real Home Assistant OS install. [Prototype findings](Prototype-findings) has them for the plugin on a Home Assistant Green, with static offload, started by hand next to the regular installation rather than managed by Supervisor.
 - Whether Supervised installations get the extraction fallback for static assets or skip the offload.
 - Update ordering: Supervisor must recreate the proxy with the new image mount before Core pushes static routes, or rely on Core's verification mount to degrade gracefully.
 - Design of the upload spooling path for backups.
