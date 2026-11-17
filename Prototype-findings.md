@@ -211,7 +211,17 @@ On the Proxmox VM every front door and protocol gives 250 to 290 ms ready and 88
 Reading:
 
 - **With offload the page finishes loading 0.3 to 0.4 s earlier on the Green** and Core spends a third of the CPU on it.
-- **The ready mark comes later with offload**, 290 ms against 180 ms wired and 470 ms against 250 ms over Wi-Fi, on every protocol. This is not understood yet and needs a look before claiming that offload makes the dashboard appear faster.
+- **The ready mark comes later with offload, and that is an artifact of the mark.** "Ready" is the moment Playwright sees the `home-assistant-main` element. A trace with marks taken inside the page (Green, wired, median of six loads) shows the element attached at about the same time in every setup, and the dashboard itself much earlier with offload:
+
+  | | direct plain | pass-through plain | offload plain |
+  |---|---|---|---|
+  | `home-assistant-main` attached, page clock | 148 ms | 153 ms | 169 ms |
+  | Same element as seen by Playwright | 177 ms | 149 ms | 302 ms |
+  | First contentful paint (the launch screen) | 46 ms | 52 ms | 144 ms |
+  | First dashboard card in the DOM | 617 ms | 705 ms | 358 ms |
+  | Last request finished | 699 ms | 794 ms | 421 ms |
+
+  With offload about ninety chunks arrive within 60 ms instead of trickling in over 350 ms, so the browser's main thread starts the 80 ms task that builds the dashboard right after the element is attached, at 177 ms instead of 425 ms. Playwright's check cannot run during that task and reports the element late. The first dashboard card is there 260 ms earlier than with Core serving the files, and 350 ms earlier than with pass-through. The launch screen paints about 100 ms later with offload, most likely for the same reason, the application script arriving and running before the first paint; that part is not verified.
 - **HTTP/2 and HTTP/3 make no measurable difference** to a dashboard load on a local network.
 
 ### Not covered by this run
@@ -372,7 +382,7 @@ The static asset offload from [Reverse proxy: Caddy and NGINX](Reverse-proxy-Cad
 ## Still open
 
 - HTTP/2 pass-through overruns Core's Unix socket: `502` responses and stalls of seconds under a burst of streams. Needs a larger listen backlog, a cap on upstream connections or retries.
-- Why the dashboard's ready mark comes later with offload although the page finishes loading earlier.
+- Why the launch screen's first paint comes about 100 ms later with offload, and a browser benchmark that marks the first dashboard card instead of the `home-assistant-main` element.
 - Core's TLS file downloads at 14 MB/s on a Green, the `loop.sendfile()` fallback. Handled separately; matters for the direct-serving fallback.
 - Repeat the latency round (first byte, single requests, WebSocket connect, memory) on the current prototype, and the NGINX comparison if that variant is kept.
 - Measure the dashboard with custom cards. Supervised installations on an engine before 28 get no frontend offload; the www folder still works there.
