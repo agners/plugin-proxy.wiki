@@ -120,7 +120,29 @@ Reading:
 - **Served by Core, a frontend update occupies the event loop for its whole duration.** On the Green that is 7 to 8 seconds per browser. With three browsers every WebSocket round trip takes 40 to 50 ms instead of 1.5 ms, for about 20 seconds.
 - **With offload Core does not see the storm.** It finishes in about a second, Core spends 0.3 s on it, and the probe median stays at its idle value. The plugin spends 4 to 5 CPU seconds, on cores Core is not using.
 - **A proxy without offload is worse than no proxy for static files.** It adds 20 percent to the wall time and to Core's CPU, plus its own CPU.
-- **HTTP/2 without offload overruns Core's Unix socket.** With three clients at 100 streams each, 2 to 5 percent of the requests fail with `502` on both machines and the probe stalls for up to 2.6 s on the Green and 0.4 s on the VM. Caddy logs `dial unix /run/supervisor/core/plugins/proxy/core.sock: connect: resource temporarily unavailable`: it opens one upstream connection per stream and the listening socket rejects the burst. One client produces no failures but still a 0.4 s stall on the Green. With offload there are no failures. API bursts take the same path, so this needs a fix in the prototype independent of offload: a larger listen backlog on Core's socket, a cap on upstream connections, or retries in Caddy.
+- **HTTP/2 without offload overruns Core's Unix socket.** With three clients at 100 streams each, 2 to 5 percent of the requests fail with `502` on both machines and the probe stalls for up to 2.6 s on the Green and 0.4 s on the VM. Caddy logs `dial unix /run/supervisor/core/plugins/proxy/core.sock: connect: resource temporarily unavailable`: it opens one upstream connection per stream and the listening socket rejects the burst. One client produces no failures but still a 0.4 s stall on the Green. With offload there are no failures. API bursts take the same path, so this needs a fix in the prototype independent of offload; the next section tests two.
+
+### Fixing the socket overrun: a cap on upstream connections
+
+Core creates its proxy socket with a listen backlog of 128 (`HomeAssistantUnixSite`, the aiohttp default). Caddy speaks HTTP/1.1 to Core and dials one upstream connection per concurrent HTTP/2 stream, so three clients with 100 streams each mean about 300 dials at once. On Linux a non-blocking connect to a Unix socket with a full backlog fails immediately, where TCP would retry, and Caddy answers `502`. Core drains the backlog only as fast as its event loop gets to it, which is why the Green fails more requests than the VM.
+
+Two Caddy settings were tried on the Proxmox VM by patching the running config through the admin socket, pass-through over TLS, three clients over HTTP/2, three runs each:
+
+| Setting on the `reverse_proxy` handler | Failed requests | Wall time | Core CPU | WebSocket probe worst | HTTP probe p99 |
+|---|---|---|---|---|---|
+| None (as pushed by Core today) | 97, 55, 260 of 3543 | 1.70 s | 1.99 s | 361 ms | 315 ms |
+| `load_balancing.try_duration: 5s` | 0 | 1.73 s | 2.03 s | 338 ms | 316 ms |
+| `transport.max_conns_per_host: 100` | 0 | 1.34 s | 1.55 s | 29 ms | 112 ms |
+| `transport.max_conns_per_host: 32` | 0 | 1.35 s | 1.55 s | 16 ms | 123 ms |
+| `transport.max_conns_per_host: 8` | 0 | 1.47 s | 1.64 s | 4 ms | 143 ms |
+
+- **Retries only hide the failure.** The `502` responses go away, the stalls stay.
+- **The cap removes both, and makes the storm faster.** Requests beyond the cap wait in Caddy instead of being dialed. Core handles fewer connections at once, spends 20 percent less CPU on the same work, and an open WebSocket no longer notices the storm.
+- **New HTTP requests wait behind the burst**: the probe's request queues with the storm's, so its p99 is 110 to 140 ms during the burst, against 315 ms without the cap.
+- **WebSockets do not use up the cap.** With a cap of 20, thirty WebSockets stayed open and further requests were answered in 1 to 3 ms.
+- **Long-running HTTP responses do.** With a cap of 20 and 25 slow downloads in progress, every new request hung until a download ended. Camera streams, log streams, downloads to slow clients and ingress responses all hold a slot. The cap therefore has to sit well above the number of long-running responses an installation can have, and Core's backlog has to be at least as large as the cap.
+
+Not tried: raising the backlog in Core, and the cap on the Green.
 
 ### Endpoint throughput
 
@@ -381,7 +403,7 @@ The static asset offload from [Reverse proxy: Caddy and NGINX](Reverse-proxy-Cad
 
 ## Still open
 
-- HTTP/2 pass-through overruns Core's Unix socket: `502` responses and stalls of seconds under a burst of streams. Needs a larger listen backlog, a cap on upstream connections or retries.
+- HTTP/2 pass-through overruns Core's Unix socket: `502` responses and stalls of seconds under a burst of streams. A cap on Caddy's upstream connections fixes both on the VM; choose its size against long-running responses, raise Core's backlog to match, and confirm on a Green.
 - Why the launch screen's first paint comes about 100 ms later with offload, and a browser benchmark that marks the first dashboard card instead of the `home-assistant-main` element.
 - Core's TLS file downloads at 14 MB/s on a Green, the `loop.sendfile()` fallback. Handled separately; matters for the direct-serving fallback.
 - Repeat the latency round (first byte, single requests, WebSocket connect, memory) on the current prototype, and the NGINX comparison if that variant is kept.
